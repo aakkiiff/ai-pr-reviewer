@@ -1,0 +1,55 @@
+
+package main
+
+import (
+	"fmt"
+	"log"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/aakkiiff/ai-pr-reviewer/internal/github"
+)
+
+func main() {
+	token := os.Getenv("GITHUB_TOKEN")
+	repository := os.Getenv("GITHUB_REPOSITORY")
+	prNumberStr := os.Getenv("PR_NUMBER")
+
+	if token == "" || repository == "" || prNumberStr == "" {
+		log.Fatal("Missing required environment variables")
+	}
+
+	parts := strings.SplitN(repository, "/", 2)
+	if len(parts) != 2 {
+		log.Fatal("Invalid GITHUB_REPOSITORY")
+	}
+
+	prNumber, err := strconv.Atoi(prNumberStr)
+	if err != nil {
+		log.Fatal("Invalid PR_NUMBER:", err)
+	}
+
+	client := github.NewClient(token)
+
+	files, err := client.GetPullRequestFiles(
+		parts[0],
+		parts[1],
+		prNumber,
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Printf("Found %d changed files\n", len(files))
+
+	for _, file := range files {
+		fmt.Println("-------------------------")
+		fmt.Println("File:", file.Filename)
+		fmt.Println("Status:", file.Status)
+		fmt.Println("Additions:", file.Additions)
+		fmt.Println("Deletions:", file.Deletions)
+		fmt.Println("Patch:")
+		fmt.Println(file.Patch)
+	}
+}
