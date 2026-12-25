@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -54,7 +53,13 @@ func main() {
 		fmt.Println("Status:", file.Status)
 		fmt.Println("Additions:", file.Additions)
 		fmt.Println("Deletions:", file.Deletions)
-		fmt.Println("Patch:")
-		fmt.Println(file.Patch)
+
+		added := reviewer.ParseAddedLines(file.Patch)
+		if len(added) > 0 {
+			fmt.Println("Added lines:")
+			for _, line := range added {
+				fmt.Printf("%d: %s\n", line.LineNumber, line.Content)
+			}
+		}
 	}
 }
