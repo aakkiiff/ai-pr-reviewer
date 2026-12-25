@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/aakkiiff/ai-pr-reviewer/internal/github"
+	"github.com/aakkiiff/ai-pr-reviewer/internal/reviewer"
 )
 
 func main() {
@@ -44,6 +45,10 @@ func main() {
 	fmt.Printf("Found %d changed files\n", len(files))
 
 	for _, file := range files {
+		if !reviewer.ShouldReview(file.Filename) {
+			continue
+		}
+
 		fmt.Println("-------------------------")
 		fmt.Println("File:", file.Filename)
 		fmt.Println("Status:", file.Status)
