@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -9,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/aakkiiff/ai-pr-reviewer/internal/github"
+	"github.com/aakkiiff/ai-pr-reviewer/internal/reviewer"
 )
 
 func main() {
@@ -44,12 +44,22 @@ func main() {
 	fmt.Printf("Found %d changed files\n", len(files))
 
 	for _, file := range files {
+		if !reviewer.ShouldReview(file.Filename) {
+			continue
+		}
+
 		fmt.Println("-------------------------")
 		fmt.Println("File:", file.Filename)
 		fmt.Println("Status:", file.Status)
 		fmt.Println("Additions:", file.Additions)
 		fmt.Println("Deletions:", file.Deletions)
-		fmt.Println("Patch:")
-		fmt.Println(file.Patch)
+
+		added := reviewer.ParseAddedLines(file.Patch)
+		if len(added) > 0 {
+			fmt.Println("Added lines:")
+			for _, line := range added {
+				fmt.Printf("%d: %s\n", line.LineNumber, line.Content)
+			}
+		}
 	}
 }
