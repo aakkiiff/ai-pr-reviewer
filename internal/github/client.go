@@ -30,6 +30,7 @@ func NewClient(token string) *Client {
 	}
 }
 
+
 func (c *Client) GetPullRequestFiles(
 	owner, repo string,
 	prNumber int,
