@@ -54,44 +54,90 @@ func (c *Client) newRequest(
 	return req, nil
 }
 
-// statusError includes GitHub's error message, which explains failures such as
-// review comments on lines outside the diff.
-func statusError(action string, resp *http.Response) error {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	return fmt.Errorf("%s: GitHub returned %s: %s", action, resp.Status, body)
+// StatusError is a non-success GitHub response. Its message includes GitHub's
+// error body, which explains failures such as comments on lines outside the diff.
+type StatusError struct {
+	Action     string
+	StatusCode int
+	Status     string
+	Body       string
 }
 
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%s: GitHub returned %s: %s", e.Action, e.Status, e.Body)
+}
+
+func statusError(action string, resp *http.Response) error {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return &StatusError{
+		Action:     action,
+		StatusCode: resp.StatusCode,
+		Status:     resp.Status,
+		Body:       string(body),
+	}
+}
+
+const perPage = 100
+
+// getAllPages GETs path page by page and appends every item to out, stopping at
+// the first page with fewer than perPage items.
+func getAllPages[T any](ctx context.Context, c *Client, action, path string, out *[]T) error {
+	for page := 1; ; page++ {
+		req, err := c.newRequest(
+			ctx,
+			http.MethodGet,
+			fmt.Sprintf("%s?per_page=%d&page=%d", path, perPage, page),
+			nil,
+		)
+		if err != nil {
+			return err
+		}
+
+		items, err := func() ([]T, error) {
+			resp, err := c.HTTPClient.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			defer resp.Body.Close()
+
+			if resp.StatusCode != http.StatusOK {
+				return nil, statusError(action, resp)
+			}
+
+			var items []T
+			if err := json.NewDecoder(resp.Body).Decode(&items); err != nil {
+				return nil, fmt.Errorf("%s: decode response: %w", action, err)
+			}
+			return items, nil
+		}()
+		if err != nil {
+			return err
+		}
+
+		*out = append(*out, items...)
+		if len(items) < perPage {
+			return nil
+		}
+	}
+}
+
+// GetPullRequestFiles lists every changed file. GitHub returns at most 3000.
 func (c *Client) GetPullRequestFiles(
+	ctx context.Context,
 	owner, repo string,
 	prNumber int,
 ) ([]ChangedFile, error) {
-
-	req, err := c.newRequest(
-		context.Background(),
-		http.MethodGet,
-		fmt.Sprintf("/repos/%s/%s/pulls/%d/files?per_page=100", owner, repo, prNumber),
-		nil,
+	var files []ChangedFile
+	err := getAllPages(
+		ctx,
+		c,
+		"list pull request files",
+		fmt.Sprintf("/repos/%s/%s/pulls/%d/files", owner, repo, prNumber),
+		&files,
 	)
 	if err != nil {
 		return nil, err
 	}
-
-	resp, err := c.HTTPClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, statusError("list pull request files", resp)
-	}
-
-	var files []ChangedFile
-
-	if err := json.NewDecoder(resp.Body).Decode(&files); err != nil {
-		return nil, err
-	}
-
 	return files, nil
 }
 

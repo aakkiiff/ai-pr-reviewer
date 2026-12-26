@@ -37,9 +37,14 @@ func TestValidateFindings(t *testing.T) {
 		{"finding on an added line", []ollama.Finding{valid}, []ollama.Finding{valid}},
 		{"finding on an unchanged line", []ollama.Finding{with(func(f *ollama.Finding) { f.Line = 11 })}, nil},
 		{"wrong file path", []ollama.Finding{with(func(f *ollama.Finding) { f.File = "other.go" })}, nil},
+		{"path traversal", []ollama.Finding{with(func(f *ollama.Finding) { f.File = "../../etc/passwd" })}, nil},
+		{"traversal that cleans to the reviewed file", []ollama.Finding{with(func(f *ollama.Finding) { f.File = "x/../app.go" })}, nil},
 		{"invalid severity", []ollama.Finding{with(func(f *ollama.Finding) { f.Severity = "urgent" })}, nil},
 		{"empty description", []ollama.Finding{with(func(f *ollama.Finding) { f.Description = " " })}, nil},
 		{"duplicate finding", []ollama.Finding{valid, valid}, []ollama.Finding{valid}},
+		{"same line and category restated", []ollama.Finding{valid, with(func(f *ollama.Finding) { f.Title = "Same issue, new words" })}, []ollama.Finding{valid}},
+		{"same line, different category", []ollama.Finding{valid, with(func(f *ollama.Finding) { f.Category = "security" })},
+			[]ollama.Finding{valid, with(func(f *ollama.Finding) { f.Category = "security" })}},
 		{"title too long", []ollama.Finding{with(func(f *ollama.Finding) {
 			f.Title = strings.Repeat("x", ollama.MaxTitleLength+1)
 		})}, nil},

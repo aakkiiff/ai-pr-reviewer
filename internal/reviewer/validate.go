@@ -48,6 +48,8 @@ func ValidateFindings(
 		key := ""
 
 		switch {
+		case hasTraversal(finding.File):
+			reason = "path traversal"
 		case normalizePath(finding.File) != reviewedFile:
 			reason = "file does not match reviewed file " + filename
 		case !validLines[finding.Line]:
@@ -67,7 +69,9 @@ func ValidateFindings(
 		case utf8.RuneCountInString(finding.Suggestion) > ollama.MaxTextLength:
 			reason = fmt.Sprintf("suggestion longer than %d characters", ollama.MaxTextLength)
 		default:
-			key = fmt.Sprintf("%s:%d:%s", reviewedFile, finding.Line, finding.Title)
+			// Models often restate one issue under several titles, so keep only
+			// the first finding per line and category.
+			key = fmt.Sprintf("%d:%s", finding.Line, finding.Category)
 			if seen[key] {
 				reason = "duplicate finding"
 			}
@@ -99,6 +103,12 @@ func normalizePath(p string) string {
 		return ""
 	}
 	return strings.TrimPrefix(path.Clean(p), "/")
+}
+
+// hasTraversal reports whether p contains a ".." segment. GitHub never uses
+// one in PR filenames, so such a path must not be cleaned into a valid one.
+func hasTraversal(p string) bool {
+	return slices.Contains(strings.Split(strings.ReplaceAll(p, `\`, "/"), "/"), "..")
 }
 
 var severityRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3}

@@ -15,6 +15,12 @@ type ReviewComment struct {
 	Body string `json:"body"`
 }
 
+type Review struct {
+	ID       int64  `json:"id"`
+	CommitID string `json:"commit_id"`
+	Body     string `json:"body"`
+}
+
 type CreateReviewRequest struct {
 	CommitID string          `json:"commit_id"`
 	Event    string          `json:"event"`
@@ -56,4 +62,24 @@ func (c *Client) CreateReview(
 	}
 
 	return nil
+}
+
+func (c *Client) ListReviews(
+	ctx context.Context,
+	owner string,
+	repo string,
+	prNumber int,
+) ([]Review, error) {
+	var reviews []Review
+	err := getAllPages(
+		ctx,
+		c,
+		"list reviews",
+		fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews", owner, repo, prNumber),
+		&reviews,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return reviews, nil
 }

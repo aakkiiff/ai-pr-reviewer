@@ -45,6 +45,9 @@ Rules:
 6. Report findings only on added lines, using line numbers in the new file.
 7. You see only this file's diff. Functions, types, variables, and constants it
    uses may be defined elsewhere; never report them as undefined or missing.
+8. [REDACTED_SECRET] marks a credential the reviewer removed before sending
+   you the diff. If it appears on an added line as a hardcoded value, report
+   a security finding. Never guess or reconstruct the original value.
 
 Severity must be one of:
 critical, high, medium, low.

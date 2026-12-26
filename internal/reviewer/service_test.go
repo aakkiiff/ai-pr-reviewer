@@ -61,10 +61,12 @@ func newTestOllama(t *testing.T, requests *atomic.Int32) *ollama.Client {
 }
 
 // newTestGitHub serves the head SHAs in order, one per GetPullRequest call,
-// and records submitted reviews.
-func newTestGitHub(t *testing.T, heads []string, reviews *[]github.CreateReviewRequest) *github.Client {
+// and records submitted reviews. postStatuses, if set, are the HTTP statuses
+// returned for successive review POSTs; the review is recorded either way, as
+// GitHub may create a review and still return a 5xx.
+func newTestGitHub(t *testing.T, heads []string, reviews *[]github.CreateReviewRequest, postStatuses ...int) *github.Client {
 	t.Helper()
-	var prCalls atomic.Int32
+	var prCalls, posts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-token" {
 			t.Errorf("missing auth on %s %s", r.Method, r.URL.Path)
@@ -79,13 +81,23 @@ func newTestGitHub(t *testing.T, heads []string, reviews *[]github.CreateReviewR
 				{Filename: "image.png"},
 				{Filename: "app.go", Patch: testPatch},
 			})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/o/r/pulls/7/reviews":
+			existing := []github.Review{}
+			for _, review := range *reviews {
+				existing = append(existing, github.Review{CommitID: review.CommitID, Body: review.Body})
+			}
+			json.NewEncoder(w).Encode(existing)
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/o/r/pulls/7/reviews":
 			var review github.CreateReviewRequest
 			if err := json.NewDecoder(r.Body).Decode(&review); err != nil {
 				t.Errorf("decode review: %v", err)
 			}
 			*reviews = append(*reviews, review)
-			w.WriteHeader(http.StatusOK)
+			status := http.StatusOK
+			if n := int(posts.Add(1)); n <= len(postStatuses) {
+				status = postStatuses[n-1]
+			}
+			w.WriteHeader(status)
 		default:
 			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -121,7 +133,7 @@ func TestReviewPRPublishesValidatedFindings(t *testing.T) {
 	want := []github.CreateReviewRequest{{
 		CommitID: "sha1",
 		Event:    "COMMENT",
-		Body:     "AI code review completed.",
+		Body:     "AI code review completed.\n\n<!-- ai-pr-reviewer commit=sha1 part=1/1 -->",
 		Comments: []github.ReviewComment{{
 			Path: "app.go",
 			Line: 1,
@@ -196,5 +208,122 @@ func TestReviewFilesSkipsFailedFiles(t *testing.T) {
 	if _, err := service.reviewFiles(context.Background(), io.Discard, []github.ChangedFile{bad}); err == nil ||
 		!strings.Contains(err.Error(), "all 1 file reviews failed") {
 		t.Errorf("error when every file fails = %v", err)
+	}
+}
+
+func TestReviewFilesNeverSendsSecretsToOllama(t *testing.T) {
+	silenceLogs(t)
+	secrets := []string{"AKIAABCDEFGHIJKLMNOP", "ghp_" + strings.Repeat("a", 36), "hunter2hunter2"}
+	patch := "@@ -0,0 +1,3 @@\n" +
+		"+awsKey := \"" + secrets[0] + "\"\n" +
+		"+client := github.NewClient(\"" + secrets[1] + "\")\n" +
+		"+DATABASE_PASSWORD=" + secrets[2]
+
+	finding := validFinding
+	finding.Line = 3
+	response, err := json.Marshal(ollama.ReviewResult{Findings: []ollama.Finding{finding}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prompt, userMessage string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		prompt = string(body)
+		var request ollama.ChatRequest
+		if err := json.Unmarshal(body, &request); err != nil {
+			t.Errorf("decode Ollama request: %v", err)
+		} else {
+			userMessage = request.Messages[1].Content
+		}
+		json.NewEncoder(w).Encode(ollama.ChatResponse{Message: ollama.Message{Content: string(response)}})
+	}))
+	t.Cleanup(server.Close)
+	ai := ollama.NewClient("test-model")
+	ai.BaseURL = server.URL
+
+	findings, err := NewService(nil, ai).reviewFiles(
+		context.Background(), io.Discard,
+		[]github.ChangedFile{{Filename: "app.go", Patch: patch}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range secrets {
+		if strings.Contains(prompt, secret) {
+			t.Errorf("Ollama request contains secret %q", secret)
+		}
+	}
+	if n := strings.Count(userMessage, RedactedSecret); n != len(secrets) {
+		t.Errorf("redactions in Ollama request = %d, want %d", n, len(secrets))
+	}
+	// Redaction keeps lines, so a finding on the original line 3 is still valid.
+	if len(findings) != 1 || findings[0].Line != 3 {
+		t.Errorf("findings = %+v, want one on line 3", findings)
+	}
+}
+
+func findingsOnLines(n int) []ollama.Finding {
+	findings := make([]ollama.Finding, n)
+	for i := range findings {
+		findings[i] = validFinding
+		findings[i].Line = i + 1
+	}
+	return findings
+}
+
+func TestPublishFindingsBatchesComments(t *testing.T) {
+	silenceLogs(t)
+	var reviews []github.CreateReviewRequest
+	service := NewService(newTestGitHub(t, []string{"sha1"}, &reviews), nil)
+
+	if err := service.PublishFindings(context.Background(), "o", "r", 7, "sha1", findingsOnLines(maxCommentsPerReview+5)); err != nil {
+		t.Fatal(err)
+	}
+	if len(reviews) != 2 || len(reviews[0].Comments) != maxCommentsPerReview || len(reviews[1].Comments) != 5 {
+		t.Fatalf("got %d reviews, want 2 batches of %d and 5", len(reviews), maxCommentsPerReview)
+	}
+	if !strings.HasPrefix(reviews[1].Body, "AI code review completed (part 2 of 2).") {
+		t.Errorf("second review body = %q", reviews[1].Body)
+	}
+
+	// A re-run for the same commit must not post the batches again.
+	if err := service.PublishFindings(context.Background(), "o", "r", 7, "sha1", findingsOnLines(maxCommentsPerReview+5)); err != nil {
+		t.Fatal(err)
+	}
+	if len(reviews) != 2 {
+		t.Errorf("re-run posted %d more reviews, want 0", len(reviews)-2)
+	}
+}
+
+func TestPublishFindingsRetriesServerErrors(t *testing.T) {
+	silenceLogs(t)
+	var reviews []github.CreateReviewRequest
+	client := newTestGitHub(t, []string{"sha1"}, &reviews, http.StatusBadGateway)
+	service := NewService(client, nil)
+	service.retryDelay = 0
+
+	if err := service.PublishFindings(context.Background(), "o", "r", 7, "sha1", []ollama.Finding{validFinding}); err != nil {
+		t.Fatalf("PublishFindings() error = %v, want the 502 handled", err)
+	}
+	// The fake records the review despite the 502, like GitHub can, so the
+	// retry must find it instead of posting a duplicate.
+	if len(reviews) != 1 {
+		t.Errorf("posted %d reviews, want 1", len(reviews))
+	}
+}
+
+func TestPublishFindingsGivesUpOnClientErrors(t *testing.T) {
+	silenceLogs(t)
+	var reviews []github.CreateReviewRequest
+	client := newTestGitHub(t, []string{"sha1"}, &reviews, http.StatusUnprocessableEntity)
+	service := NewService(client, nil)
+	service.retryDelay = 0
+
+	err := service.PublishFindings(context.Background(), "o", "r", 7, "sha1", []ollama.Finding{validFinding})
+	if err == nil || !strings.Contains(err.Error(), "422") {
+		t.Fatalf("PublishFindings() error = %v, want 422", err)
+	}
+	if len(reviews) != 1 {
+		t.Errorf("POST attempts = %d, want 1 (no retry on 4xx)", len(reviews))
 	}
 }

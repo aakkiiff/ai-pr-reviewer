@@ -1,6 +1,12 @@
 name: AI PR Reviewer
 
 on:
+  # Risk accepted: with pull_request, GitHub runs this file as it is in the PR,
+  # so a PR can edit the steps below and run any command on the self-hosted
+  # runner (with GH_TOKEN for branches in this repo). Merge workflow changes
+  # only after review, and in Settings > Actions require approval for workflow
+  # runs from all outside collaborators. pull_request_target would always run
+  # the base-branch version of this file instead.
   pull_request:
     types:
       - opened
@@ -16,8 +22,13 @@ jobs:
     runs-on: self-hosted
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      # Run the trusted reviewer from the base branch. The PR is read only as
+      # a diff through the GitHub API; its code is never built or executed.
+      - name: Checkout trusted reviewer code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
 
       - name: Run AI reviewer
         env:
