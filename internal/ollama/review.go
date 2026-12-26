@@ -14,6 +14,7 @@ func (c *Client) Review(
 	ctx context.Context,
 	file string,
 	patch string,
+	repositoryContext string,
 ) (*ReviewResult, error) {
 
 	payload := ChatRequest{
@@ -27,7 +28,7 @@ func (c *Client) Review(
 			},
 			{
 				Role:    "user",
-				Content: BuildPrompt(file, patch),
+				Content: BuildPrompt(file, patch, repositoryContext),
 			},
 		},
 		Options: Options{

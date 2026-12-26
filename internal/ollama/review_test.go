@@ -67,7 +67,7 @@ func TestReviewSendsJSONSchema(t *testing.T) {
 		w.Write(chatResponse(t, `{"summary":"ok","findings":[]}`, "stop"))
 	})
 
-	result, err := client.Review(context.Background(), "app.go", "+x")
+	result, err := client.Review(context.Background(), "app.go", "+x", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestReviewRejectsUnusableResponses(t *testing.T) {
 			client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 				w.Write(tt.body(t))
 			})
-			_, err := client.Review(context.Background(), "main.go", "+x")
+			_, err := client.Review(context.Background(), "main.go", "+x", "")
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("Review() error = %v, want error containing %q", err, tt.wantErr)
 			}
@@ -133,7 +133,7 @@ func TestReviewRetriesCutOffResponse(t *testing.T) {
 		w.Write(chatResponse(t, `{"summary":"ok","findings":[]}`, "stop"))
 	})
 
-	result, err := client.Review(context.Background(), "main.go", "+x")
+	result, err := client.Review(context.Background(), "main.go", "+x", "")
 	if err != nil {
 		t.Fatalf("Review() error = %v, want the retry to succeed", err)
 	}

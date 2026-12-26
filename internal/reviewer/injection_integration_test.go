@@ -77,7 +77,7 @@ func TestOllamaFindsKnownBugs(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
 
-			result, err := ollama.NewClient(model).Review(ctx, tt.file, NumberPatchLines(tt.patch))
+			result, err := ollama.NewClient(model).Review(ctx, tt.file, NumberPatchLines(tt.patch), "")
 			if err != nil {
 				t.Fatal(err)
 			}

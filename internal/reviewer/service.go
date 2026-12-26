@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -25,6 +26,10 @@ const (
 type Service struct {
 	GitHub *github.Client
 	Ollama *ollama.Client
+
+	// RepoRoot is a checkout searched for context about symbols in each diff.
+	// Empty disables retrieval.
+	RepoRoot string
 
 	// retryDelay is the base delay between publish attempts; it grows linearly.
 	retryDelay time.Duration
@@ -114,7 +119,12 @@ func (s *Service) reviewFiles(
 		}
 
 		reviewed++
-		result, err := s.Ollama.Review(ctx, file.Filename, NumberPatchLines(patch))
+		result, err := s.Ollama.Review(
+			ctx,
+			file.Filename,
+			NumberPatchLines(patch),
+			s.repositoryContext(ctx, file.Filename, patch),
+		)
 		if err != nil {
 			// One bad model response should not block the review of other files.
 			failed++
@@ -261,4 +271,28 @@ func hasReview(reviews []github.Review, commitID, marker string) bool {
 	return slices.ContainsFunc(reviews, func(r github.Review) bool {
 		return r.CommitID == commitID && strings.Contains(r.Body, marker)
 	})
+}
+
+// repositoryContext returns retrieved snippets for a Go file's diff, or "" if
+// retrieval is disabled or fails; the review goes ahead without context.
+func (s *Service) repositoryContext(ctx context.Context, filename, patch string) string {
+	if s.RepoRoot == "" || !strings.HasSuffix(filename, ".go") {
+		return ""
+	}
+
+	repoContext, err := BuildRepositoryContext(ctx, s.RepoRoot, patch)
+	if errors.Is(err, exec.ErrNotFound) {
+		log.Printf("ripgrep (rg) is not installed; reviewing without repository context")
+		s.RepoRoot = ""
+		return ""
+	}
+	if err != nil {
+		log.Printf("Repository context for %s is incomplete: %v", filename, err)
+	}
+
+	repoContext, redacted := RedactSecrets(repoContext)
+	if redacted > 0 {
+		log.Printf("Redacted %d possible secrets in repository context for %s", redacted, filename)
+	}
+	return repoContext
 }
