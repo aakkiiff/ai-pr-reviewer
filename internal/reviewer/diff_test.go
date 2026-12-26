@@ -41,3 +41,17 @@ func TestParseAddedLinesWithoutAdditions(t *testing.T) {
 		})
 	}
 }
+
+func TestNumberPatchLines(t *testing.T) {
+	patch := "@@ -10,3 +12,3 @@\n context\n-removed\n+added\n\\ No newline at end of file\n@@ -20 +30 @@\n+new"
+	want := "@@ -10,3 +12,3 @@\n" +
+		"   12  context\n" +
+		"      -removed\n" +
+		"   13 +added\n" +
+		"      \\ No newline at end of file\n" +
+		"@@ -20 +30 @@\n" +
+		"   30 +new"
+	if got := NumberPatchLines(patch); got != want {
+		t.Fatalf("NumberPatchLines() =\n%s\nwant\n%s", got, want)
+	}
+}

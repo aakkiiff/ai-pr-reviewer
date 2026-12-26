@@ -44,7 +44,7 @@ func newTestOllama(t *testing.T, requests *atomic.Int32) *ollama.Client {
 			return
 		}
 		if r.URL.Path != "/api/chat" || request.Model != "test-model" ||
-			!strings.Contains(request.Messages[1].Content, testPatch) {
+			!strings.Contains(request.Messages[1].Content, NumberPatchLines(testPatch)) {
 			t.Errorf("unexpected Ollama request %s: %+v", r.URL.Path, request)
 		}
 		if err := json.NewEncoder(w).Encode(ollama.ChatResponse{

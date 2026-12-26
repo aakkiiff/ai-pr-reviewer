@@ -42,7 +42,9 @@ Rules:
 3. Do not report issues unrelated to the supplied changes.
 4. Report only issues you can explain concretely.
 5. If there are no actionable findings, return an empty findings array.
-6. Report findings only on added lines, using line numbers in the new file.
+6. Report findings only on added lines ("+"). Every added or unchanged diff
+   line starts with its line number in the new file; copy that exact number
+   for the line containing the issue. Never count lines yourself.
 7. You see only this file's diff. Functions, types, variables, and constants it
    uses may be defined elsewhere; never report them as undefined or missing.
 8. [REDACTED_SECRET] marks a credential the reviewer removed before sending

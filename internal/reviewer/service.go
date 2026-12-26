@@ -114,7 +114,7 @@ func (s *Service) reviewFiles(
 		}
 
 		reviewed++
-		result, err := s.Ollama.Review(ctx, file.Filename, patch)
+		result, err := s.Ollama.Review(ctx, file.Filename, NumberPatchLines(patch))
 		if err != nil {
 			// One bad model response should not block the review of other files.
 			failed++
