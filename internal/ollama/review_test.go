@@ -3,6 +3,8 @@ package ollama
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -113,5 +115,29 @@ func TestReviewRejectsUnusableResponses(t *testing.T) {
 				t.Fatalf("Review() error = %v, want error containing %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestReviewRetriesCutOffResponse(t *testing.T) {
+	previous := log.Writer()
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	var requests int
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if requests == 1 {
+			w.Write(chatResponse(t, `{"summary":"s","findings":[`, "length"))
+			return
+		}
+		w.Write(chatResponse(t, `{"summary":"ok","findings":[]}`, "stop"))
+	})
+
+	result, err := client.Review(context.Background(), "main.go", "+x")
+	if err != nil {
+		t.Fatalf("Review() error = %v, want the retry to succeed", err)
+	}
+	if requests != 2 || result.Summary != "ok" {
+		t.Errorf("requests = %d, result = %+v; want 2 requests and the second response", requests, result)
 	}
 }

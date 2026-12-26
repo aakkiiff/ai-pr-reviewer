@@ -69,6 +69,8 @@ OUTPUT CONTRACT:
 - Severity must use the supplied enum.
 - Do not include Markdown fences.
 - Do not include explanations outside the JSON object.
+- Keep each description and suggestion to at most three sentences. Decide
+  before writing; never think aloud or revise your reasoning inside a field.
 `
 
 // untrustedTag matches opening or closing delimiter tags, in any case or

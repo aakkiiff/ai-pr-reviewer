@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 )
 
@@ -41,12 +42,48 @@ func (c *Client) Review(
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 
-	url := c.BaseURL + "/api/chat"
+	var result *ChatResponse
+	for attempt := 1; ; attempt++ {
+		result, err = c.chat(ctx, body)
+		if err != nil {
+			return nil, err
+		}
+		if result.DoneReason != "length" {
+			break
+		}
+		// Models occasionally ramble inside a JSON field until they hit the
+		// output limit; another attempt usually finishes normally.
+		if attempt == cutOffAttempts {
+			return nil, fmt.Errorf(
+				"Ollama response was cut off at the %d-token output limit in %d attempts",
+				payload.Options.NumPredict,
+				cutOffAttempts,
+			)
+		}
+		log.Printf(
+			"Ollama response for %s was cut off at the %d-token output limit; retrying",
+			file,
+			payload.Options.NumPredict,
+		)
+	}
 
+	var review ReviewResult
+
+	if err := json.Unmarshal(
+		[]byte(result.Message.Content),
+		&review,
+	); err != nil {
+		return nil, fmt.Errorf("decode review JSON: %w", err)
+	}
+
+	return &review, nil
+}
+
+func (c *Client) chat(ctx context.Context, body []byte) (*ChatResponse, error) {
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		url,
+		c.BaseURL+"/api/chat",
 		bytes.NewReader(body),
 	)
 	if err != nil {
@@ -79,26 +116,8 @@ func (c *Client) Review(
 	}
 
 	var result ChatResponse
-
 	if err := json.Unmarshal(responseBody, &result); err != nil {
 		return nil, fmt.Errorf("decode Ollama response: %w", err)
 	}
-
-	if result.DoneReason == "length" {
-		return nil, fmt.Errorf(
-			"Ollama response was cut off at the %d-token output limit",
-			payload.Options.NumPredict,
-		)
-	}
-
-	var review ReviewResult
-
-	if err := json.Unmarshal(
-		[]byte(result.Message.Content),
-		&review,
-	); err != nil {
-		return nil, fmt.Errorf("decode review JSON: %w", err)
-	}
-
-	return &review, nil
+	return &result, nil
 }
