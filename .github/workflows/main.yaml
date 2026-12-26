@@ -23,5 +23,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
         run: go run ./cmd/reviewer
