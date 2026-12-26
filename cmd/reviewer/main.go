@@ -13,7 +13,7 @@ import (
 	"github.com/aakkiiff/ai-pr-reviewer/internal/reviewer"
 )
 
-const defaultOllamaModel = "qwen2.5-coder:14b"
+const defaultOllamaModel = "qwen3.6:27b"
  
  
  

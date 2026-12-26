@@ -69,7 +69,7 @@ func TestOllamaFindsKnownBugs(t *testing.T) {
 
 	model := os.Getenv("OLLAMA_MODEL")
 	if model == "" {
-		model = "qwen2.5-coder:14b"
+		model = "qwen3.6:27b"
 	}
 
 	for _, tt := range tests {

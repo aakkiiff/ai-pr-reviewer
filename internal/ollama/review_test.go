@@ -35,6 +35,7 @@ func chatResponse(t *testing.T, content string, doneReason string) []byte {
 func TestReviewSendsJSONSchema(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
+			Think  *bool
 			Format struct {
 				Properties struct {
 					Findings struct {
@@ -51,6 +52,9 @@ func TestReviewSendsJSONSchema(t *testing.T) {
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Fatalf("format is not a JSON Schema object: %v", err)
+		}
+		if request.Think == nil || *request.Think {
+			t.Errorf("think = %v, want false so reasoning models answer directly", request.Think)
 		}
 		findings := request.Format.Properties.Findings
 		if findings.MaxItems != MaxFindingsPerFile ||
