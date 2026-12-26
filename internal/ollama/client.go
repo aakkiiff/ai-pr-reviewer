@@ -1,9 +1,8 @@
-
 package ollama
 
 import (
-    "net/http"
-    "time"
+	"net/http"
+	"time"
 )
 
 type Finding struct {
@@ -47,11 +46,11 @@ type Options struct {
 }
 
 type ChatResponse struct {
-	Message Message `json:"message"`
-	Done    bool    `json:"done"`
-	TotalDuration int64 `json:"total_duration"`
-	PromptEvalCount int `json:"prompt_eval_count"`
-	EvalCount int `json:"eval_count"`
+	Message         Message `json:"message"`
+	Done            bool    `json:"done"`
+	TotalDuration   int64   `json:"total_duration"`
+	PromptEvalCount int     `json:"prompt_eval_count"`
+	EvalCount       int     `json:"eval_count"`
 }
 
 func NewClient(model string) *Client {

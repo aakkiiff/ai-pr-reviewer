@@ -1,4 +1,3 @@
-
 package ollama
 
 import (
