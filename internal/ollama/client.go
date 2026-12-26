@@ -31,7 +31,10 @@ type ChatRequest struct {
 	Messages []Message `json:"messages"`
 	Stream   bool      `json:"stream"`
 	Format   any       `json:"format,omitempty"` // "json" or a JSON Schema object
-	Options  Options   `json:"options,omitempty"`
+	// Think false stops reasoning models such as qwen3 from spending the
+	// output budget on reasoning; models without reasoning ignore it.
+	Think   bool    `json:"think"`
+	Options Options `json:"options,omitempty"`
 }
 
 type Message struct {

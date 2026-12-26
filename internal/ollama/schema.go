@@ -6,6 +6,10 @@ const (
 	MaxTitleLength     = 200
 	MaxTextLength      = 2000
 
+	// cutOffAttempts is how many times a review is tried when the model hits
+	// the output-token limit.
+	cutOffAttempts = 2
+
 	// maxResponseBytes caps how much of an Ollama response is read.
 	maxResponseBytes = 1 << 20
 )

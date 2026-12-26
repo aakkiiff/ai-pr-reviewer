@@ -13,8 +13,10 @@ import (
 	"github.com/aakkiiff/ai-pr-reviewer/internal/reviewer"
 )
 
-const defaultOllamaModel = "qwen2.5-coder:14b"
-
+const defaultOllamaModel = "qwen3.6:27b"
+ 
+ 
+ 
 func main() {
 	token := os.Getenv("GITHUB_TOKEN")
 	repository := os.Getenv("GITHUB_REPOSITORY")
@@ -42,6 +44,9 @@ func main() {
 	}
 
 	service := reviewer.NewService(client, ollama.NewClient(model))
+	// The workflow checks out the trusted base commit here; it is searched,
+	// never executed, for context about symbols in each diff.
+	service.RepoRoot = "."
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
