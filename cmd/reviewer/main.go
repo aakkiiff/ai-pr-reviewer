@@ -1,15 +1,19 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"log"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aakkiiff/ai-pr-reviewer/internal/github"
+	"github.com/aakkiiff/ai-pr-reviewer/internal/ollama"
 	"github.com/aakkiiff/ai-pr-reviewer/internal/reviewer"
 )
+
+const defaultOllamaModel = "qwen2.5-coder:14b"
 
 func main() {
 	token := os.Getenv("GITHUB_TOKEN")
@@ -32,34 +36,17 @@ func main() {
 
 	client := github.NewClient(token)
 
-	files, err := client.GetPullRequestFiles(
-		parts[0],
-		parts[1],
-		prNumber,
-	)
-	if err != nil {
-		log.Fatal(err)
+	model := strings.TrimSpace(os.Getenv("OLLAMA_MODEL"))
+	if model == "" {
+		model = defaultOllamaModel
 	}
 
-	fmt.Printf("Found %d changed files\n", len(files))
+	service := reviewer.NewService(client, ollama.NewClient(model))
 
-	for _, file := range files {
-		if !reviewer.ShouldReview(file.Filename) {
-			continue
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
 
-		fmt.Println("-------------------------")
-		fmt.Println("File:", file.Filename)
-		fmt.Println("Status:", file.Status)
-		fmt.Println("Additions:", file.Additions)
-		fmt.Println("Deletions:", file.Deletions)
-
-		added := reviewer.ParseAddedLines(file.Patch)
-		if len(added) > 0 {
-			fmt.Println("Added lines:")
-			for _, line := range added {
-				fmt.Printf("%d: %s\n", line.LineNumber, line.Content)
-			}
-		}
+	if err := service.ReviewPR(ctx, parts[0], parts[1], prNumber); err != nil {
+		log.Fatal(err)
 	}
 }
