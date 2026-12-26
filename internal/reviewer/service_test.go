@@ -68,16 +68,8 @@ func TestReviewFilesWithOllama(t *testing.T) {
 	if n := requests.Load(); n != 1 {
 		t.Errorf("Ollama requests = %d, want 1", n)
 	}
-	_, reviewJSON, found := strings.Cut(out.String(), "AI review:\n")
-	if !strings.Contains(out.String(), "1: new\n") || !found {
-		t.Errorf("unexpected review output: %s", &out)
-	}
-	var result ollama.ReviewResult
-	if err := json.Unmarshal([]byte(reviewJSON), &result); err != nil {
-		t.Fatal(err)
-	}
-	if result.Summary != "Reviewed app.go" ||
-		len(result.Findings) != 1 || result.Findings[0] != valid {
-		t.Errorf("unexpected review result: %+v", result)
+	want := "Found 3 changed files\n[high] app.go:1 - Valid finding\n"
+	if got := out.String(); got != want {
+		t.Errorf("review output = %q, want %q", got, want)
 	}
 }

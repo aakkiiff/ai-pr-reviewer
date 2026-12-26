@@ -2,7 +2,6 @@ package reviewer
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -46,39 +45,35 @@ func (s *Service) ReviewPR(
 
 func (s *Service) reviewFiles(ctx context.Context, out io.Writer, files []github.ChangedFile) error {
 	fmt.Fprintf(out, "Found %d changed files\n", len(files))
-	encoder := json.NewEncoder(out)
 
 	for _, file := range files {
 		if !ShouldReview(file.Filename) {
 			continue
 		}
 
-		fmt.Fprintln(out, "-------------------------")
-		fmt.Fprintln(out, "File:", file.Filename)
-		fmt.Fprintln(out, "Status:", file.Status)
-		fmt.Fprintln(out, "Additions:", file.Additions)
-		fmt.Fprintln(out, "Deletions:", file.Deletions)
-
-		added := ParseAddedLines(file.Patch)
-		if len(added) > 0 {
-			fmt.Fprintln(out, "Added lines:")
-			for _, line := range added {
-				fmt.Fprintf(out, "%d: %s\n", line.LineNumber, line.Content)
-			}
-		}
-
-		if s.Ollama == nil || file.Patch == "" {
+		if file.Patch == "" {
 			continue
 		}
 
+		addedLines := ParseAddedLines(file.Patch)
+
 		result, err := s.Ollama.Review(ctx, file.Filename, file.Patch)
 		if err != nil {
-			return fmt.Errorf("review %q: %w", file.Filename, err)
+			return fmt.Errorf("review %s: %w", file.Filename, err)
 		}
-		result.Findings = ValidateFindings(file.Filename, result.Findings, added)
-		fmt.Fprintln(out, "AI review:")
-		if err := encoder.Encode(result); err != nil {
-			return fmt.Errorf("write review for %q: %w", file.Filename, err)
+
+		// Never trust raw model output.
+		findings := ValidateFindings(file.Filename, result.Findings, addedLines)
+
+		for _, finding := range findings {
+			fmt.Fprintf(
+				out,
+				"[%s] %s:%d - %s\n",
+				finding.Severity,
+				finding.File,
+				finding.Line,
+				finding.Title,
+			)
 		}
 	}
 
