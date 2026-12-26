@@ -40,6 +40,9 @@ func TestValidateFindings(t *testing.T) {
 		{"invalid severity", []ollama.Finding{with(func(f *ollama.Finding) { f.Severity = "urgent" })}, nil},
 		{"empty description", []ollama.Finding{with(func(f *ollama.Finding) { f.Description = " " })}, nil},
 		{"duplicate finding", []ollama.Finding{valid, valid}, []ollama.Finding{valid}},
+		{"title too long", []ollama.Finding{with(func(f *ollama.Finding) {
+			f.Title = strings.Repeat("x", ollama.MaxTitleLength+1)
+		})}, nil},
 	}
 
 	for _, tt := range tests {
@@ -89,5 +92,33 @@ func TestValidateFindingsNormalizesPathsAndLogsRejections(t *testing.T) {
 		if !strings.Contains(logs.String(), msg) {
 			t.Errorf("logs missing %q:\n%s", msg, &logs)
 		}
+	}
+}
+
+func TestLimitFindingsKeepsMostSevere(t *testing.T) {
+	var logs bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(previous) })
+
+	var findings []ollama.Finding
+	for i := range ollama.MaxFindingsPerFile {
+		findings = append(findings, ollama.Finding{Line: i + 1, Severity: "low"})
+	}
+	findings = append(findings,
+		ollama.Finding{Line: 100, Severity: "critical"},
+		ollama.Finding{Line: 101, Severity: "high"},
+	)
+
+	got := LimitFindings("app.go", findings)
+
+	if len(got) != ollama.MaxFindingsPerFile {
+		t.Fatalf("len(LimitFindings()) = %d, want %d", len(got), ollama.MaxFindingsPerFile)
+	}
+	if got[0].Line != 100 || got[1].Line != 101 || got[2].Line != 1 {
+		t.Errorf("LimitFindings() did not keep most severe first: %+v", got[:3])
+	}
+	if want := "Dropped 2 of 22 findings for app.go"; !strings.Contains(logs.String(), want) {
+		t.Errorf("logs missing %q: %s", want, &logs)
 	}
 }

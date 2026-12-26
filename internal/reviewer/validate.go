@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"log"
 	"path"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/aakkiiff/ai-pr-reviewer/internal/ollama"
 )
@@ -58,6 +60,12 @@ func ValidateFindings(
 			reason = "empty title"
 		case strings.TrimSpace(finding.Description) == "":
 			reason = "empty description"
+		case utf8.RuneCountInString(finding.Title) > ollama.MaxTitleLength:
+			reason = fmt.Sprintf("title longer than %d characters", ollama.MaxTitleLength)
+		case utf8.RuneCountInString(finding.Description) > ollama.MaxTextLength:
+			reason = fmt.Sprintf("description longer than %d characters", ollama.MaxTextLength)
+		case utf8.RuneCountInString(finding.Suggestion) > ollama.MaxTextLength:
+			reason = fmt.Sprintf("suggestion longer than %d characters", ollama.MaxTextLength)
 		default:
 			key = fmt.Sprintf("%s:%d:%s", reviewedFile, finding.Line, finding.Title)
 			if seen[key] {
@@ -91,4 +99,28 @@ func normalizePath(p string) string {
 		return ""
 	}
 	return strings.TrimPrefix(path.Clean(p), "/")
+}
+
+var severityRank = map[string]int{"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+// LimitFindings keeps at most ollama.MaxFindingsPerFile findings, preferring
+// the most severe, and logs how many were dropped so nothing is lost silently.
+func LimitFindings(filename string, findings []ollama.Finding) []ollama.Finding {
+	if len(findings) <= ollama.MaxFindingsPerFile {
+		return findings
+	}
+
+	sorted := slices.Clone(findings)
+	slices.SortStableFunc(sorted, func(a, b ollama.Finding) int {
+		return severityRank[a.Severity] - severityRank[b.Severity]
+	})
+
+	log.Printf(
+		"Dropped %d of %d findings for %s: limit is %d per file",
+		len(sorted)-ollama.MaxFindingsPerFile,
+		len(sorted),
+		filename,
+		ollama.MaxFindingsPerFile,
+	)
+	return sorted[:ollama.MaxFindingsPerFile]
 }

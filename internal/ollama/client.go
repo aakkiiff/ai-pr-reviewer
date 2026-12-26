@@ -30,7 +30,7 @@ type ChatRequest struct {
 	Model    string    `json:"model"`
 	Messages []Message `json:"messages"`
 	Stream   bool      `json:"stream"`
-	Format   string    `json:"format,omitempty"`
+	Format   any       `json:"format,omitempty"` // "json" or a JSON Schema object
 	Options  Options   `json:"options,omitempty"`
 }
 
@@ -48,6 +48,7 @@ type Options struct {
 type ChatResponse struct {
 	Message         Message `json:"message"`
 	Done            bool    `json:"done"`
+	DoneReason      string  `json:"done_reason"`
 	TotalDuration   int64   `json:"total_duration"`
 	PromptEvalCount int     `json:"prompt_eval_count"`
 	EvalCount       int     `json:"eval_count"`

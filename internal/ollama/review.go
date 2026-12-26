@@ -18,7 +18,7 @@ func (c *Client) Review(
 	payload := ChatRequest{
 		Model:  c.Model,
 		Stream: false,
-		Format: "json",
+		Format: reviewSchema,
 		Messages: []Message{
 			{
 				Role:    "system",
@@ -70,10 +70,25 @@ func (c *Client) Review(
 		)
 	}
 
+	responseBody, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read Ollama response: %w", err)
+	}
+	if len(responseBody) > maxResponseBytes {
+		return nil, fmt.Errorf("Ollama response exceeds %d bytes", maxResponseBytes)
+	}
+
 	var result ChatResponse
 
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := json.Unmarshal(responseBody, &result); err != nil {
 		return nil, fmt.Errorf("decode Ollama response: %w", err)
+	}
+
+	if result.DoneReason == "length" {
+		return nil, fmt.Errorf(
+			"Ollama response was cut off at the %d-token output limit",
+			payload.Options.NumPredict,
+		)
 	}
 
 	var review ReviewResult

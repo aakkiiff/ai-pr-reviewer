@@ -31,7 +31,18 @@ critical, high, medium, low.
 Category must be one of:
 bug, security, performance, reliability.
 
-Return valid JSON only, matching the requested structure.
+OUTPUT CONTRACT:
+
+- Return exactly one JSON object.
+- Follow the supplied JSON Schema.
+- Always include summary and findings.
+- Use an empty findings array when no actionable issues exist.
+- Report at most 20 findings, most severe first.
+- Never invent file paths or line numbers.
+- Only report issues supported by the supplied code.
+- Severity must use the supplied enum.
+- Do not include Markdown fences.
+- Do not include explanations outside the JSON object.
 `
 
 func BuildPrompt(file string, patch string) string {

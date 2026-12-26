@@ -96,6 +96,7 @@ func (s *Service) reviewFiles(
 
 		// Never trust raw model output.
 		findings := ValidateFindings(file.Filename, result.Findings, addedLines)
+		findings = LimitFindings(file.Filename, findings)
 
 		for _, finding := range findings {
 			fmt.Fprintf(
