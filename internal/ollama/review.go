@@ -32,7 +32,7 @@ func (c *Client) Review(
 		Options: Options{
 			Temperature: 0.1,
 			NumCtx:      16384,
-			NumPredict:  2048,
+			NumPredict:  4096,
 		},
 	}
 

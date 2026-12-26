@@ -77,6 +77,8 @@ func (s *Service) reviewFiles(
 	fmt.Fprintf(out, "Found %d changed files\n", len(files))
 
 	var all []ollama.Finding
+	var reviewed, failed int
+	var lastErr error
 
 	for _, file := range files {
 		if !ShouldReview(file.Filename) {
@@ -89,9 +91,14 @@ func (s *Service) reviewFiles(
 
 		addedLines := ParseAddedLines(file.Patch)
 
+		reviewed++
 		result, err := s.Ollama.Review(ctx, file.Filename, file.Patch)
 		if err != nil {
-			return nil, fmt.Errorf("review %s: %w", file.Filename, err)
+			// One bad model response should not block the review of other files.
+			failed++
+			lastErr = fmt.Errorf("review %s: %w", file.Filename, err)
+			log.Printf("Skipping file: %v", lastErr)
+			continue
 		}
 
 		// Never trust raw model output.
@@ -109,6 +116,13 @@ func (s *Service) reviewFiles(
 			)
 		}
 		all = append(all, findings...)
+	}
+
+	if reviewed > 0 && failed == reviewed {
+		return nil, fmt.Errorf("all %d file reviews failed; last error: %w", failed, lastErr)
+	}
+	if failed > 0 {
+		log.Printf("Could not review %d of %d files; see the skipped files above", failed, reviewed)
 	}
 
 	return all, nil

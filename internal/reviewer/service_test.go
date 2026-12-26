@@ -159,3 +159,42 @@ func silenceLogs(t *testing.T) {
 	log.SetOutput(io.Discard)
 	t.Cleanup(func() { log.SetOutput(previous) })
 }
+
+func TestReviewFilesSkipsFailedFiles(t *testing.T) {
+	silenceLogs(t)
+	response, err := json.Marshal(ollama.ReviewResult{Findings: []ollama.Finding{validFinding}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request ollama.ChatRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode Ollama request: %v", err)
+		}
+		if strings.Contains(request.Messages[1].Content, "bad.go") {
+			http.Error(w, "model failed", http.StatusInternalServerError)
+			return
+		}
+		json.NewEncoder(w).Encode(ollama.ChatResponse{Message: ollama.Message{Content: string(response)}})
+	}))
+	t.Cleanup(server.Close)
+	ai := ollama.NewClient("test-model")
+	ai.BaseURL = server.URL
+	service := NewService(nil, ai)
+
+	bad := github.ChangedFile{Filename: "bad.go", Patch: testPatch}
+	good := github.ChangedFile{Filename: "app.go", Patch: testPatch}
+
+	findings, err := service.reviewFiles(context.Background(), io.Discard, []github.ChangedFile{bad, good})
+	if err != nil {
+		t.Fatalf("one failed file should not fail the review: %v", err)
+	}
+	if !slices.Equal(findings, []ollama.Finding{validFinding}) {
+		t.Errorf("findings = %+v, want findings from app.go only", findings)
+	}
+
+	if _, err := service.reviewFiles(context.Background(), io.Discard, []github.ChangedFile{bad}); err == nil ||
+		!strings.Contains(err.Error(), "all 1 file reviews failed") {
+		t.Errorf("error when every file fails = %v", err)
+	}
+}
