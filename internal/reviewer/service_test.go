@@ -1,10 +1,9 @@
-package main
+package reviewer
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +16,18 @@ import (
 
 func TestReviewFilesWithOllama(t *testing.T) {
 	const patch = "@@ -1 +1 @@\n-old\n+new"
+	valid := ollama.Finding{
+		File: "app.go", Line: 1, Severity: "high", Category: "bug",
+		Title: "Valid finding", Description: "A specific issue.",
+	}
+	invalid := valid
+	invalid.Line = 2
+	response, err := json.Marshal(ollama.ReviewResult{
+		Summary: "Reviewed app.go", Findings: []ollama.Finding{valid, invalid, valid},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -34,26 +45,39 @@ func TestReviewFilesWithOllama(t *testing.T) {
 			!strings.Contains(request.Messages[1].Content, patch) {
 			t.Errorf("unexpected Ollama payload: %+v", request)
 		}
-		fmt.Fprint(w, `{"message":{"content":"{\"summary\":\"Reviewed app.go\",\"findings\":[]}"}}`)
+		if err := json.NewEncoder(w).Encode(ollama.ChatResponse{
+			Message: ollama.Message{Content: string(response)},
+		}); err != nil {
+			t.Errorf("write Ollama response: %v", err)
+		}
 	}))
 	defer server.Close()
 
 	ai := ollama.NewClient("test-model")
 	ai.BaseURL = server.URL
 	var out bytes.Buffer
-	err := reviewFiles(context.Background(), &out, []github.ChangedFile{
+	service := NewService(nil, ai)
+	err = service.reviewFiles(context.Background(), &out, []github.ChangedFile{
 		{Filename: "go.sum", Patch: patch},
 		{Filename: "image.png"},
 		{Filename: "app.go", Patch: patch},
-	}, ai)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := requests.Load(); n != 1 {
 		t.Errorf("Ollama requests = %d, want 1", n)
 	}
-	if !strings.Contains(out.String(), "1: new\n") ||
-		!strings.Contains(out.String(), "AI review:\n{\"summary\":\"Reviewed app.go\",\"findings\":[]}") {
+	_, reviewJSON, found := strings.Cut(out.String(), "AI review:\n")
+	if !strings.Contains(out.String(), "1: new\n") || !found {
 		t.Errorf("unexpected review output: %s", &out)
+	}
+	var result ollama.ReviewResult
+	if err := json.Unmarshal([]byte(reviewJSON), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Summary != "Reviewed app.go" ||
+		len(result.Findings) != 1 || result.Findings[0] != valid {
+		t.Errorf("unexpected review result: %+v", result)
 	}
 }
